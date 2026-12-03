@@ -1,7 +1,7 @@
-// nonogram-solver-v7: Optimized adaptive search using kit's primitives
+// nonogram-solver-v8: Fast adaptive search with conservative huge puzzle handling
 // Small/medium: probe + search with probing (proven effective up to ~2000 cells)
-// Large: lineSolve + search without per-node probing (faster, larger budget)
-// Huge: lineSolve + search without probing, much larger budget, iterative deepening
+// Large: lineSolve + search without per-node probing
+// Huge: lineSolve + probe + very limited search, then return best grid
 
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,29 +20,29 @@ function getBudgets(puzzle: any) {
   const cells = puzzle.width * puzzle.height;
 
   if (cells < 1000) {
-    // Small (i001-i004): 374-720 cells - full probing + deep search
+    // Small (i001-i004): 374-720 cells
     return {
       lineBudget: 50000, probeBudget: 200000, searchBudget: 400000,
       searchLimit: 2000, useProbingInSearch: true
     };
   } else if (cells < 2500) {
-    // Medium (i005, i006): ~1900 cells - probing + search with probing
+    // Medium (i005, i006): ~1900 cells
     return {
       lineBudget: 40000, probeBudget: 150000, searchBudget: 350000,
       searchLimit: 1000, useProbingInSearch: true
     };
   } else if (cells < 4000) {
-    // Large: lineSolve + search without per-node probing (faster)
+    // Large: lineSolve + search without per-node probing
     return {
       lineBudget: 30000, probeBudget: 80000, searchBudget: 300000,
       searchLimit: 500, useProbingInSearch: false
     };
   } else {
-    // Huge (i007-i010): 4000+ cells - lineSolve + iterative deepening search
-    // Disable per-node probing (too slow), use large budget, many iterations
+    // Huge (i007-i010): 4000+ cells - very limited search, then return probed grid
+    // The probed grid already has many cells filled from probing
     return {
-      lineBudget: 20000, probeBudget: 50000, searchBudget: 400000,
-      searchLimit: 5000, useProbingInSearch: false, useIterative: true
+      lineBudget: 20000, probeBudget: 100000, searchBudget: 50000,
+      searchLimit: 50, useProbingInSearch: false
     };
   }
 }
@@ -71,28 +71,6 @@ function gridText(puzzle: any, grid: Int8Array): string {
   return out;
 }
 
-// Iterative deepening search for huge puzzles
-function iterativeSearch(puzzle: any, grid: Int8Array, budget: number): Int8Array | null {
-  const limits = [100, 500, 2000, 5000, 10000, 20000];
-  let work = 0;
-
-  for (const limit of limits) {
-    if (work > budget) break;
-    const remaining = budget - work;
-    const sr = search(puzzle, {
-      limit: 1,
-      budget: Math.min(remaining, budget / limits.length * 2),
-      probing: false,
-      start: grid.slice()
-    });
-    work += sr.work;
-    if (sr.solutions.length > 0) return sr.solutions[0];
-    // If search completed (exhausted tree), no solution exists with current constraints
-    if (sr.complete && sr.solutions.length === 0) return null;
-  }
-  return null;
-}
-
 function solveAdvanced(puzzle: any): Int8Array {
   const { width, height } = puzzle;
   const totalCells = width * height;
@@ -113,22 +91,16 @@ function solveAdvanced(puzzle: any): Int8Array {
 
   // Phase 3: Search
   if (r.status === 'stuck') {
-    if (budgets.useIterative) {
-      // Iterative deepening for huge puzzles
-      const sol = iterativeSearch(puzzle, grid, budgets.searchBudget);
-      if (sol) return sol;
-    } else {
-      // Kit's search
-      const sr = search(puzzle, {
-        limit: budgets.searchLimit,
-        budget: budgets.searchBudget,
-        probing: budgets.useProbingInSearch,
-        start: grid.slice()
-      });
-      if (sr.solutions.length > 0) return sr.solutions[0];
-    }
+    const sr = search(puzzle, {
+      limit: budgets.searchLimit,
+      budget: budgets.searchBudget,
+      probing: budgets.useProbingInSearch,
+      start: grid.slice()
+    });
+    if (sr.solutions.length > 0) return sr.solutions[0];
   }
 
+  // Return best grid (probed or line-solved)
   return grid;
 }
 

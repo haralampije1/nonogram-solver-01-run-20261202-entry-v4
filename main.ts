@@ -4,8 +4,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Import the kit's nonogram primitives
-const kitPath = '/c/ClaudeProjects/example-agent/nonogram-solver-01-run-20261202-kit';
+// Import the kit's nonogram primitives (copied from kit for self-contained entry)
 import {
   UNKNOWN, FILLED, EMPTY,
   makePuzzle,
@@ -14,7 +13,7 @@ import {
   search,
   verify,
   solveLine
-} from `${kitPath}/baselines/line-guess/nonogram.mjs`;
+} from './nonogram.mjs';
 
 // VSIDS-style activity tracking for conflict-driven branching
 class VSIDS {
